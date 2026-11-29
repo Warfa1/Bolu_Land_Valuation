@@ -110,14 +110,16 @@ with tab2:
 # --- TAB 3: SCENARIO SIMULATION ---
 with tab3:
     st.header("🌍 Scenario Simulation")
-    st.write("See how a new amenity (like a park or metro station) changes the land value.")
+    st.write("See how a new infrastructure project (like a new Metro Station) changes the land value.")
     
     col1, col2 = st.columns(2)
     with col1:
         lat_scen = st.number_input("Location Latitude", value=40.73, key="lat_scen")
         lon_scen = st.number_input("Location Longitude", value=31.60, key="lon_scen")
     with col2:
-        new_park_dist = st.slider("Distance to nearest park AFTER new park is built (km)", 0.1, 20.0, 1.0, key="park_slider")
+        st.write("Simulate a New Metro Station (reduces distance to city center)")
+        # Use distance to center for the simulation
+        new_dist = st.slider("Distance to city center AFTER metro is built (km)", 0.1, 50.0, 2.0, key="metro_slider")
         
     if st.button("Simulate Scenario"):
         # Find nearest listing to get baseline features
@@ -130,12 +132,12 @@ with tab3:
         pred_base_log = model.predict(pd.DataFrame([X_base]))[0]
         pred_base = np.expm1(pred_base_log)
         
-        # 2. Scenario Prediction
+        # 2. Scenario Prediction (Change distance to center)
         scenario_features = baseline_features.copy()
-        if 'dist_park_km' in scenario_features.index:
-            scenario_features['dist_park_km'] = new_park_dist
+        if 'dist_center_km' in scenario_features.index:
+            scenario_features['dist_center_km'] = new_dist
         else:
-            st.warning("Note: 'dist_park_km' feature was not used in this specific model.")
+            st.warning("Note: 'dist_center_km' feature was not found.")
             
         X_scen = scenario_features.drop(['unit_tl_m2', 'fiyat_tl', 'ilan_no', 'ilan_tarihi', 'url', 'collected_on', 'maps_link', 'gabari', 'geometry'], errors='ignore')
         pred_scen_log = model.predict(pd.DataFrame([X_scen]))[0]
@@ -147,7 +149,7 @@ with tab3:
         
         st.markdown("### Results")
         st.write(f"**Baseline Predicted Value:** {pred_base:,.0f} TL/m²")
-        st.write(f"**New Predicted Value (with park):** {pred_scen:,.0f} TL/m²")
+        st.write(f"**New Predicted Value (with metro):** {pred_scen:,.0f} TL/m²")
         
         if diff > 0:
             st.success(f"📈 Value increased by {diff:,.0f} TL/m² (+{pct_change:.1f}%)")
