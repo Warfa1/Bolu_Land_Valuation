@@ -30,7 +30,7 @@ df = load_data()
 model = load_model()
 
 # 3. TABS
-tab1, tab2, tab3, tab4 = st.tabs(["🗺️ Map & Search", "💰 Fair Price Check", "📊 Price Index", "⚙️ Model Retrain"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["🗺️ Map & Search", "💰 Fair Price Check", "🌍 Scenario Simulation", "📊 Price Index", "⚙️ Model Retrain"])
 
 # --- TAB 1: MAP & SEARCH ---
 with tab1:
@@ -107,8 +107,57 @@ with tab2:
         else:
             st.info(f"✅ FAIR PRICE (Within ±15%). Predicted value: {pred_total:,.0f} TL")
 
-# --- TAB 3: PRICE INDEX ---
+# --- TAB 3: SCENARIO SIMULATION ---
 with tab3:
+    st.header("🌍 Scenario Simulation")
+    st.write("See how a new amenity (like a park or metro station) changes the land value.")
+    
+    col1, col2 = st.columns(2)
+    with col1:
+        lat_scen = st.number_input("Location Latitude", value=40.73, key="lat_scen")
+        lon_scen = st.number_input("Location Longitude", value=31.60, key="lon_scen")
+    with col2:
+        new_park_dist = st.slider("Distance to nearest park AFTER new park is built (km)", 0.1, 20.0, 1.0, key="park_slider")
+        
+    if st.button("Simulate Scenario"):
+        # Find nearest listing to get baseline features
+        distances = ((df['lat'] - lat_scen)**2 + (df['lon'] - lon_scen)**2)**0.5
+        nearest_idx = distances.idxmin()
+        
+        # 1. Baseline Prediction
+        baseline_features = df.iloc[nearest_idx].copy()
+        X_base = baseline_features.drop(['unit_tl_m2', 'fiyat_tl', 'ilan_no', 'ilan_tarihi', 'url', 'collected_on', 'maps_link', 'gabari', 'geometry'], errors='ignore')
+        pred_base_log = model.predict(pd.DataFrame([X_base]))[0]
+        pred_base = np.expm1(pred_base_log)
+        
+        # 2. Scenario Prediction
+        scenario_features = baseline_features.copy()
+        if 'dist_park_km' in scenario_features.index:
+            scenario_features['dist_park_km'] = new_park_dist
+        else:
+            st.warning("Note: 'dist_park_km' feature was not used in this specific model.")
+            
+        X_scen = scenario_features.drop(['unit_tl_m2', 'fiyat_tl', 'ilan_no', 'ilan_tarihi', 'url', 'collected_on', 'maps_link', 'gabari', 'geometry'], errors='ignore')
+        pred_scen_log = model.predict(pd.DataFrame([X_scen]))[0]
+        pred_scen = np.expm1(pred_scen_log)
+        
+        # 3. Display Results
+        diff = pred_scen - pred_base
+        pct_change = (diff / pred_base) * 100
+        
+        st.markdown("### Results")
+        st.write(f"**Baseline Predicted Value:** {pred_base:,.0f} TL/m²")
+        st.write(f"**New Predicted Value (with park):** {pred_scen:,.0f} TL/m²")
+        
+        if diff > 0:
+            st.success(f"📈 Value increased by {diff:,.0f} TL/m² (+{pct_change:.1f}%)")
+        elif diff < 0:
+            st.error(f"📉 Value decreased by {abs(diff):,.0f} TL/m² ({pct_change:.1f}%)")
+        else:
+            st.info("No change in predicted value.")
+
+# --- TAB 4: PRICE INDEX ---
+with tab4:
     st.header("Land Price Index Map (Median = 100)")
     
     overall_median = df['unit_tl_m2'].median()
@@ -122,8 +171,8 @@ with tab3:
     st.bar_chart(index_df)
     st.write("Index > 100 means more expensive than the study area median.")
 
-# --- TAB 4: RETRAIN ---
-with tab4:
+# --- TAB 5: RETRAIN ---
+with tab5:
     st.header("Upload New Data & Retrain Model")
     uploaded_file = st.file_uploader("Upload new listings (CSV)", type="csv")
     if uploaded_file is not None:
