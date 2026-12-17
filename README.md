@@ -13,7 +13,7 @@
 https://bolulandvaluation-eaz7abcuet8dxvyxd5du2i.streamlit.app
 
 ## Project Overview
-This project estimates land value (TL/m²) in Bolu, Türkiye, using a spatial regression dataset with 33 features (Ad details, Remote Sensing from GEE, and OSM accessibility). We compared Random Forest, XGBoost, and LightGBM using Spatial Block Cross-Validation, tuned the models, and explained the best model (XGBoost) with SHAP. The results are published as this open-source repository and a hosted Streamlit web app.
+This project estimates land value (TL/m²) in Bolu, Türkiye, using a spatial regression dataset with 33 features . We compared Random Forest, XGBoost, and LightGBM using Spatial Block Cross-Validation, tuned the models, and explained the best model (XGBoost) with SHAP. The results are published as this open-source repository and a hosted Streamlit web app.
 
 ## Repository Contents
 - `app.py`: The Streamlit Decision Support System (DSS) application.
