@@ -96,8 +96,13 @@ def sample_raster(path, lon, lat, band=1):
     if path is None:
         return np.nan
     with rasterio.open(path) as src:
-        val = list(src.sample([(lon, lat)], indexes=[band]))[0]
-        v = float(val)
+        vals = list(src.sample([(lon, lat)], indexes=[band]))
+        if not vals:
+            return np.nan
+        v = np.asarray(vals[0]).ravel()
+        if v.size == 0:
+            return np.nan
+        v = float(v[0])
         if src.nodata is not None and v == src.nodata:
             return np.nan
         return v
