@@ -108,50 +108,56 @@ with tab2:
             st.info(f"✅ FAIR PRICE (Within ±15%). Predicted value: {pred_total:,.0f} TL")
 
 # --- TAB 3: SCENARIO SIMULATION ---
+# --- TAB 3: SCENARIO SIMULATION ---
 with tab3:
     st.header("🌍 Scenario Simulation")
-    st.write("See how new development (measured by Nightlights) changes the land value.")
-    
+    st.write("Change Emsal, add a new park, or add new development (nightlights), and see the predicted change in land value.")
+
     col1, col2 = st.columns(2)
     with col1:
         lat_scen = st.number_input("Location Latitude", value=40.73, key="lat_scen")
         lon_scen = st.number_input("Location Longitude", value=31.60, key="lon_scen")
     with col2:
-        st.write("Simulate New Development (increases nightlights)")
-        new_nightlights = st.slider("Nightlights Intensity after new development", 0.0, 50.0, 10.0, key="night_slider")
-        
+        new_emsal = st.slider("New Emsal (kaks_emsal)", 0.05, 3.0, 0.4, step=0.05, key="emsal_slider")
+        new_park_dist = st.slider("Distance to new park (km)", 0.0, 20.0, 5.0, step=0.5, key="park_slider")
+        new_nightlights = st.slider("Nightlights after new development", 0.0, 50.0, 10.0, key="night_slider")
+
     if st.button("Simulate Scenario"):
         distances = ((df['lat'] - lat_scen)**2 + (df['lon'] - lon_scen)**2)**0.5
         nearest_idx = distances.idxmin()
-        
+
         baseline_features = df.iloc[nearest_idx].copy()
         X_base = baseline_features[feature_cols].to_frame().T if feature_cols else pd.DataFrame([baseline_features])
         X_base = X_base.apply(pd.to_numeric, errors='coerce').fillna(0)
         pred_base_log = model.predict(X_base)[0]
         pred_base = np.expm1(pred_base_log)
-        
+
+        # Scenario: change emsal, park distance, nightlights
         scenario_features = baseline_features.copy()
+        if 'kaks_emsal' in scenario_features.index:
+            scenario_features['kaks_emsal'] = new_emsal
+        if 'dist_park_km' in scenario_features.index:
+            scenario_features['dist_park_km'] = new_park_dist
         if 'GEE_Nightlights' in scenario_features.index:
             scenario_features['GEE_Nightlights'] = new_nightlights
-        else:
-            st.warning("Note: 'GEE_Nightlights' feature was not found.")
-            
+
         X_scen = scenario_features[feature_cols].to_frame().T if feature_cols else pd.DataFrame([scenario_features])
         X_scen = X_scen.apply(pd.to_numeric, errors='coerce').fillna(0)
         pred_scen_log = model.predict(X_scen)[0]
         pred_scen = np.expm1(pred_scen_log)
-        
+
         diff = pred_scen - pred_base
         pct_change = (diff / pred_base) * 100
-        
+
         st.markdown("### Results")
         st.write(f"**Baseline Predicted Value:** {pred_base:,.0f} TL/m²")
-        st.write(f"**New Predicted Value (with development):** {pred_scen:,.0f} TL/m²")
-        
+        st.write(f"**Scenario Predicted Value:** {pred_scen:,.0f} TL/m²")
+        st.write(f"**Change:** {diff:,.0f} TL/m² ({pct_change:.1f}%)")
+
         if diff > 0:
-            st.success(f"📈 Value increased by {diff:,.0f} TL/m² (+{pct_change:.1f}%)")
+            st.success(f"📈 Value increases by {pct_change:.1f}% under this scenario.")
         elif diff < 0:
-            st.error(f"📉 Value decreased by {abs(diff):,.0f} TL/m² ({pct_change:.1f}%)")
+            st.error(f"📉 Value decreases by {abs(pct_change):.1f}% under this scenario.")
         else:
             st.info("No change in predicted value.")
 
