@@ -1,9 +1,7 @@
-
 streamlit
 pandas
 numpy
-scikit-learn
-xgboost
 joblib
 folium
 streamlit-folium
+scikit-learn==1.6.1
