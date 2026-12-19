@@ -3,7 +3,7 @@ import pandas as pd
 import numpy as np
 import joblib
 import folium
-from streamlit_folium import folium_static
+from streamlit_folium import st_folium
 from datetime import datetime
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score
@@ -50,7 +50,6 @@ def zoning_options():
             opts.append(c.replace("imar_durumu_", ""))
     return opts
 
-# Precompute predicted unit values for all rows (cheap, 300 rows)
 try:
     df = df.copy()
     df["pred_unit_tl_m2"] = predict_unit(df)
@@ -91,7 +90,6 @@ with tab1:
     if value_class_filter != "All":
         filtered_df = filtered_df[filtered_df['value_class'] == value_class_filter]
 
-    # Best value: sort by unit_tl_m2 ascending (lowest price per m²)
     best_value = filtered_df.sort_values('unit_tl_m2').head(10)
 
     m = folium.Map(location=[40.73, 31.60], zoom_start=9)
@@ -116,7 +114,26 @@ with tab1:
             fill=True,
             fill_opacity=0.8
         ).add_to(m)
-    folium_static(m)
+
+    map_data = st_folium(m, width=900, height=550, key="main_map")
+
+    if map_data and map_data.get("last_clicked"):
+        click_lat = map_data["last_clicked"]["lat"]
+        click_lon = map_data["last_clicked"]["lng"]
+
+        if not (40.10 <= click_lat <= 41.20 and 30.50 <= click_lon <= 32.50):
+            st.error(f"Clicked point ({click_lat:.4f}, {click_lon:.4f}) is outside Bolu province (lat 40.1–41.2, lon 30.5–32.5). Please click inside Bolu.")
+        else:
+            distances = ((df['lat'] - click_lat)**2 + (df['lon'] - click_lon)**2)**0.5
+            nearest_idx = distances.idxmin()
+            features = df.iloc[nearest_idx].copy()
+            X_click = features[feature_cols].to_frame().T if feature_cols else pd.DataFrame([features])
+            X_click = X_click.apply(pd.to_numeric, errors='coerce').fillna(0)
+            pred_log = model.predict(X_click)[0]
+            pred_unit = np.expm1(pred_log)
+            st.success(f"Clicked location: {click_lat:.4f}, {click_lon:.4f} — Predicted land value: {pred_unit:,.0f} TL/m²")
+            st.caption("Prediction uses the nearest listing's feature values as local proxy.")
+
     st.write(f"Showing {len(filtered_df)} listings.")
 
     st.subheader("Best-value options (lowest asking TL/m²)")
@@ -287,7 +304,6 @@ with tab5:
                 if not (lat_ok and lon_ok):
                     st.error("Coordinates outside Bolu bbox (lat 40.1–41.2, lon 30.5–32.5).")
                 else:
-                    # Fill missing feature columns with 0 if absent
                     for c in (feature_cols or []):
                         if c not in new_data.columns:
                             new_data[c] = 0
