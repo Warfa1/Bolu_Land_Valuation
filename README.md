@@ -1,6 +1,5 @@
 # A GIS and ML-Based Land Parcel Valuation System for Decision Support
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24657976.svg)](https://doi.org/10.5281/zenodo.24657976)
-
+https://doi.org/10.5281/zenodo.25427358
 **Course:** CME434 Geographic Information Systems, Karabük University  
 **Supervisor:** Dr. Öğr. Üyesi Sohaib K. M. Abujayyab
 
