@@ -7,6 +7,9 @@ from streamlit_folium import st_folium
 from datetime import datetime
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score
+from shapely.geometry import Point
+import geopandas as gpd
+import os
 
 st.set_page_config(page_title="Bolu Land Valuation DSS", layout="wide")
 st.title("Bolu Land Parcel Valuation System")
@@ -59,6 +62,43 @@ def zoning_options():
         if c.startswith("imar_durumu_"):
             opts.append(clean_label(c.replace("imar_durumu_", "")))
     return opts
+
+BACKEND = "backend"
+
+@st.cache_resource
+def load_osm_layers():
+    layers = {}
+    for name in ["osm_hospitals.gpkg","osm_schools.gpkg","osm_parks.gpkg","osm_main_roads.gpkg","osm_rivers.gpkg"]:
+        p = os.path.join(BACKEND, name)
+        if os.path.exists(p):
+            g = gpd.read_file(p)
+            g = g[g.geometry.notna()]
+            if g.crs is None:
+                g = g.set_crs("EPSG:32636")
+            else:
+                g = g.to_crs("EPSG:32636")
+            layers[name] = g[["geometry"]]
+        else:
+            layers[name] = None
+    return layers
+
+def compute_osm_features(lat, lon, osm_layers):
+    pt = gpd.GeoSeries([Point(lon, lat)], crs="EPSG:4326").to_crs("EPSG:32636").iloc[0]
+    cc = gpd.GeoSeries([Point(31.6061, 40.7333)], crs="EPSG:4326").to_crs("EPSG:32636").iloc[0]
+    out = {}
+    out["dist_city_center_km"] = float(pt.distance(cc) / 1000.0)
+    def d(name):
+        g = osm_layers.get(name)
+        if g is None or len(g) == 0:
+            return np.nan
+        return float(g.geometry.distance(pt).min() / 1000.0)
+    out["dist_hospital_km"] = d("osm_hospitals.gpkg")
+    out["dist_school_km"] = d("osm_schools.gpkg")
+    out["dist_park_km"] = d("osm_parks.gpkg")
+    out["dist_main_road_km"] = d("osm_main_roads.gpkg")
+    out["dist_river_km"] = d("osm_rivers.gpkg")
+    out["osm_missing"] = 0
+    return out
 
 try:
     df = df.copy()
@@ -141,12 +181,19 @@ with tab1:
             distances = ((df['lat'] - click_lat)**2 + (df['lon'] - click_lon)**2)**0.5
             nearest_idx = distances.idxmin()
             features = df.iloc[nearest_idx].copy()
+
+            osm_layers = load_osm_layers()
+            local_osm = compute_osm_features(click_lat, click_lon, osm_layers)
+            for k, v in local_osm.items():
+                if k in features.index:
+                    features[k] = v
+
             X_click = features[feature_cols].to_frame().T if feature_cols else pd.DataFrame([features])
             X_click = X_click.apply(pd.to_numeric, errors='coerce').fillna(0)
             pred_log = model.predict(X_click)[0]
             pred_unit = np.expm1(pred_log)
             st.success(f"Clicked location: {click_lat:.4f}, {click_lon:.4f} — Predicted land value: {pred_unit:,.0f} TL/m²")
-            st.caption("Prediction uses the nearest listing's feature values as local proxy.")
+            st.caption("OSM distance features computed locally from bundled backend layers; remaining features use nearest listing as proxy.")
 
     st.write(f"Showing {len(filtered_df)} listings.")
 
