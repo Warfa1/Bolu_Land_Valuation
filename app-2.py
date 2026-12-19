@@ -15,7 +15,7 @@ import os
 st.set_page_config(page_title="Bolu Land Valuation DSS", layout="wide")
 st.title("Bolu Land Parcel Valuation System")
 st.markdown("**Course:** CME434 Geographic Information Systems | **University:** Karabük University")
-st.markdown("**Group Members:** Yusuf Abdinasir Warfa, Murut Tsegu Gebretsadik, Abdirizak Hashim Ali")
+st.markdown("**Group Members:** Yusuf Abdinasir Warfa - 2210213622 , Muruts Tsegu Gebretsadik - 2210205569 , Abdirizak Hashim Ali - 2210213569")
 st.markdown("**Supervisor:** Dr. Öğr. Üyesi Sohaib K. M. Abujayyab")
 st.warning("Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.")
 st.markdown("---")
