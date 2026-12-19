@@ -5,3 +5,7 @@ joblib
 folium
 streamlit-folium
 scikit-learn==1.6.1
+geopandas
+shapely
+pyproj
+pyogrio
