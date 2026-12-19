@@ -34,6 +34,16 @@ else:
     model = bundle
     feature_cols = list(model.feature_names_in_) if hasattr(model, "feature_names_in_") else None
 
+def clean_label(s):
+    return (s.replace("BaÄŸ & BahÃ§e", "Bağ & Bahçe")
+             .replace("SaÄŸlÄ±k", "Sağlık")
+             .replace("gÃ¶ynÃ¼k", "Göynük")
+             .replace("kÄ±brÄ±scÄ±k", "Kıbrıscık")
+             .replace("yeniÃ§aÄŸa", "Yeniçağa")
+             .replace("MÃ¼stakil Tapulu", "Müstakil Tapulu")
+             .replace("Tarla + BaÄŸ", "Tarla + Bağ")
+             .replace("Tarla+BaÄŸ", "Tarla+Bağ"))
+
 def predict_unit(df_rows):
     if feature_cols is None:
         return np.expm1(model.predict(df_rows)) if len(df_rows.shape) > 1 else np.expm1(model.predict(df_rows.to_frame().T))
@@ -47,7 +57,7 @@ def zoning_options():
     opts = ["All"]
     for c in df.columns:
         if c.startswith("imar_durumu_"):
-            opts.append(c.replace("imar_durumu_", ""))
+            opts.append(clean_label(c.replace("imar_durumu_", "")))
     return opts
 
 try:
@@ -80,9 +90,13 @@ with tab1:
     filtered_df = df[(df['fiyat_tl'] <= max_price) & (df['m2'] >= min_area)].copy()
 
     if imar_filter != "All":
-        col_name = f"imar_durumu_{imar_filter}"
-        if col_name in filtered_df.columns:
-            filtered_df = filtered_df[filtered_df[col_name] == 1]
+        match_col = None
+        for c in df.columns:
+            if c.startswith("imar_durumu_") and clean_label(c.replace("imar_durumu_", "")) == imar_filter:
+                match_col = c
+                break
+        if match_col and match_col in filtered_df.columns:
+            filtered_df = filtered_df[filtered_df[match_col] == 1]
 
     q1, q2 = df['unit_tl_m2'].quantile([0.33, 0.66])
     filtered_df['value_class'] = np.where(filtered_df['unit_tl_m2'] <= q1, 'Low',
@@ -98,7 +112,7 @@ with tab1:
         zcol = "Unknown"
         for c in df.columns:
             if c.startswith("imar_durumu_") and row.get(c) == 1:
-                zcol = c.replace("imar_durumu_", "")
+                zcol = clean_label(c.replace("imar_durumu_", ""))
                 break
         folium.CircleMarker(
             location=[row['lat'], row['lon']],
@@ -170,8 +184,13 @@ with tab2:
         for col in features.index:
             if col.startswith('imar_durumu_'):
                 features[col] = 0
-        chosen_col = f"imar_durumu_{imar_in}"
-        if chosen_col in features.index:
+
+        chosen_col = None
+        for c in df.columns:
+            if c.startswith("imar_durumu_") and clean_label(c.replace("imar_durumu_", "")) == imar_in:
+                chosen_col = c
+                break
+        if chosen_col and chosen_col in features.index:
             features[chosen_col] = 1
 
         X_input = features[feature_cols].to_frame().T if feature_cols else pd.DataFrame([features])
@@ -261,7 +280,7 @@ with tab4:
 
     ilce_cols = [c for c in df.columns if c.startswith('ilce_')]
     if ilce_cols:
-        df['ilce_name'] = df[ilce_cols].idxmax(axis=1).str.replace('ilce_', '', regex=False)
+        df['ilce_name'] = df[ilce_cols].idxmax(axis=1).str.replace('ilce_', '', regex=False).map(clean_label)
     else:
         df['ilce_name'] = "Unknown"
 
