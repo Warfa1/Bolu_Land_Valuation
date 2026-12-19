@@ -9,6 +9,7 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score
 from shapely.geometry import Point
 import geopandas as gpd
+import rasterio
 import os
 
 st.set_page_config(page_title="Bolu Land Valuation DSS", layout="wide")
@@ -25,7 +26,7 @@ def load_data():
 
 @st.cache_resource
 def load_model_bundle():
-    return joblib.load('best_model_v2.pkl')
+    return joblib.load('best_model_v3.pkl')
 
 df = load_data()
 bundle = load_model_bundle()
@@ -82,7 +83,26 @@ def load_osm_layers():
             layers[name] = None
     return layers
 
-def compute_osm_features(lat, lon, osm_layers):
+@st.cache_resource
+def load_rasters():
+    rasters = {}
+    for name in ["bolu_indices_100m.tif","bolu_dem_slope_100m.tif","bolu_nightlights.tif",
+                 "worldcover_built_up_share_100m.tif","worldcover_class_100m.tif"]:
+        p = os.path.join(BACKEND, name)
+        rasters[name] = p if os.path.exists(p) else None
+    return rasters
+
+def sample_raster(path, lon, lat, band=1):
+    if path is None:
+        return np.nan
+    with rasterio.open(path) as src:
+        val = list(src.sample([(lon, lat)], indexes=[band]))[0]
+        v = float(val)
+        if src.nodata is not None and v == src.nodata:
+            return np.nan
+        return v
+
+def compute_local_features(lat, lon, osm_layers, rasters, df_train):
     pt = gpd.GeoSeries([Point(lon, lat)], crs="EPSG:4326").to_crs("EPSG:32636").iloc[0]
     cc = gpd.GeoSeries([Point(31.6061, 40.7333)], crs="EPSG:4326").to_crs("EPSG:32636").iloc[0]
     out = {}
@@ -98,6 +118,30 @@ def compute_osm_features(lat, lon, osm_layers):
     out["dist_main_road_km"] = d("osm_main_roads.gpkg")
     out["dist_river_km"] = d("osm_rivers.gpkg")
     out["osm_missing"] = 0
+
+    def fill_med(col, v):
+        if v is None or (isinstance(v, float) and np.isnan(v)):
+            return float(df_train[col].median())
+        return float(v)
+
+    idx = rasters.get("bolu_indices_100m.tif")
+    out["GEE_NDVI"] = fill_med("GEE_NDVI", sample_raster(idx, lon, lat, 1))
+    out["GEE_NDBI"] = fill_med("GEE_NDBI", sample_raster(idx, lon, lat, 2))
+    out["GEE_MNDWI"] = fill_med("GEE_MNDWI", sample_raster(idx, lon, lat, 3))
+    dem = rasters.get("bolu_dem_slope_100m.tif")
+    out["GEE_Elevation"] = fill_med("GEE_Elevation", sample_raster(dem, lon, lat, 1))
+    out["GEE_Slope"] = fill_med("GEE_Slope", sample_raster(dem, lon, lat, 2))
+    out["GEE_Nightlights"] = fill_med("GEE_Nightlights", sample_raster(rasters.get("bolu_nightlights.tif"), lon, lat, 1))
+    out["built_up_share"] = fill_med("built_up_share", sample_raster(rasters.get("worldcover_built_up_share_100m.tif"), lon, lat, 1))
+
+    lc_val = sample_raster(rasters.get("worldcover_class_100m.tif"), lon, lat, 1)
+    if lc_val is None or np.isnan(lc_val) or lc_val == 0:
+        lc_int = int(df_train["land_cover_class"].mode().iloc[0])
+    else:
+        lc_int = int(round(lc_val))
+    out["land_cover_class"] = lc_int
+    for cls in [10, 30, 40, 50]:
+        out[f"landcover_{cls}"] = 1 if lc_int == cls else 0
     return out
 
 try:
@@ -183,8 +227,9 @@ with tab1:
             features = df.iloc[nearest_idx].copy()
 
             osm_layers = load_osm_layers()
-            local_osm = compute_osm_features(click_lat, click_lon, osm_layers)
-            for k, v in local_osm.items():
+            rasters = load_rasters()
+            local_feats = compute_local_features(click_lat, click_lon, osm_layers, rasters, df)
+            for k, v in local_feats.items():
                 if k in features.index:
                     features[k] = v
 
@@ -193,7 +238,7 @@ with tab1:
             pred_log = model.predict(X_click)[0]
             pred_unit = np.expm1(pred_log)
             st.success(f"Clicked location: {click_lat:.4f}, {click_lon:.4f} — Predicted land value: {pred_unit:,.0f} TL/m²")
-            st.caption("OSM distance features computed locally from bundled backend layers; remaining features use nearest listing as proxy.")
+            st.caption("OSM distances and GEE/WorldCover features computed locally from bundled backend layers; ad details (m2, imar, etc.) use the nearest listing as a proxy.")
 
     st.write(f"Showing {len(filtered_df)} listings.")
 
@@ -223,50 +268,60 @@ with tab2:
         imar_in = st.selectbox("İmar Durumu (Zoning)", [o for o in zoning_options() if o != "All"][:10] or ["Konut"])
 
     if st.button("Check Price"):
-        distances = ((df['lat'] - lat_in)**2 + (df['lon'] - lon_in)**2)**0.5
-        nearest_idx = distances.idxmin()
-        features = df.iloc[nearest_idx].copy()
-        features['m2'] = m2_input
-
-        for col in features.index:
-            if col.startswith('imar_durumu_'):
-                features[col] = 0
-
-        chosen_col = None
-        for c in df.columns:
-            if c.startswith("imar_durumu_") and clean_label(c.replace("imar_durumu_", "")) == imar_in:
-                chosen_col = c
-                break
-        if chosen_col and chosen_col in features.index:
-            features[chosen_col] = 1
-
-        X_input = features[feature_cols].to_frame().T if feature_cols else pd.DataFrame([features])
-        X_input = X_input.apply(pd.to_numeric, errors='coerce').fillna(0)
-
-        pred_log = model.predict(X_input)[0]
-        pred_unit = np.expm1(pred_log)
-        pred_total = pred_unit * m2_input
-        diff_pct = ((ask_price - pred_total) / pred_total) * 100
-
-        st.write(f"**Predicted unit value:** {pred_unit:,.0f} TL/m²")
-        st.write(f"**Predicted total value:** {pred_total:,.0f} TL")
-
-        if diff_pct > 15:
-            st.error(f"🚨 OVERPRICED by {diff_pct:.1f}%")
-        elif diff_pct < -15:
-            st.success(f"🎉 UNDERPRICED by {-diff_pct:.1f}%")
+        if not (40.10 <= lat_in <= 41.20 and 30.50 <= lon_in <= 32.50):
+            st.error("Coordinates outside Bolu bbox (lat 40.1–41.2, lon 30.5–32.5).")
         else:
-            st.info(f"✅ FAIR PRICE (Within ±15%)")
+            distances = ((df['lat'] - lat_in)**2 + (df['lon'] - lon_in)**2)**0.5
+            nearest_idx = distances.idxmin()
+            features = df.iloc[nearest_idx].copy()
+            features['m2'] = m2_input
 
-        res = pd.DataFrame([{
-            "lat": lat_in, "lon": lon_in, "m2": m2_input, "zoning": imar_in,
-            "asking_price": ask_price, "pred_unit_tl_m2": pred_unit,
-            "pred_total_tl": pred_total, "diff_pct": diff_pct
-        }])
-        st.download_button("Download this result (CSV)",
-                           data=res.to_csv(index=False).encode("utf-8"),
-                           file_name="fair_price_result.csv",
-                           mime="text/csv")
+            osm_layers = load_osm_layers()
+            rasters = load_rasters()
+            local_feats = compute_local_features(lat_in, lon_in, osm_layers, rasters, df)
+            for k, v in local_feats.items():
+                if k in features.index:
+                    features[k] = v
+
+            for col in features.index:
+                if col.startswith('imar_durumu_'):
+                    features[col] = 0
+
+            chosen_col = None
+            for c in df.columns:
+                if c.startswith("imar_durumu_") and clean_label(c.replace("imar_durumu_", "")) == imar_in:
+                    chosen_col = c
+                    break
+            if chosen_col and chosen_col in features.index:
+                features[chosen_col] = 1
+
+            X_input = features[feature_cols].to_frame().T if feature_cols else pd.DataFrame([features])
+            X_input = X_input.apply(pd.to_numeric, errors='coerce').fillna(0)
+
+            pred_log = model.predict(X_input)[0]
+            pred_unit = np.expm1(pred_log)
+            pred_total = pred_unit * m2_input
+            diff_pct = ((ask_price - pred_total) / pred_total) * 100
+
+            st.write(f"**Predicted unit value:** {pred_unit:,.0f} TL/m²")
+            st.write(f"**Predicted total value:** {pred_total:,.0f} TL")
+
+            if diff_pct > 15:
+                st.error(f"🚨 OVERPRICED by {diff_pct:.1f}%")
+            elif diff_pct < -15:
+                st.success(f"🎉 UNDERPRICED by {-diff_pct:.1f}%")
+            else:
+                st.info(f"✅ FAIR PRICE (Within ±15%)")
+
+            res = pd.DataFrame([{
+                "lat": lat_in, "lon": lon_in, "m2": m2_input, "zoning": imar_in,
+                "asking_price": ask_price, "pred_unit_tl_m2": pred_unit,
+                "pred_total_tl": pred_total, "diff_pct": diff_pct
+            }])
+            st.download_button("Download this result (CSV)",
+                               data=res.to_csv(index=False).encode("utf-8"),
+                               file_name="fair_price_result.csv",
+                               mime="text/csv")
 
 # ---------------- TAB 3 ----------------
 with tab3:
