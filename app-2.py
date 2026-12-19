@@ -4,12 +4,16 @@ import numpy as np
 import joblib
 import folium
 from streamlit_folium import folium_static
+from datetime import datetime
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import r2_score
 
 st.set_page_config(page_title="Bolu Land Valuation DSS", layout="wide")
 st.title("Bolu Land Parcel Valuation System")
 st.markdown("**Course:** CME434 Geographic Information Systems | **University:** Karabük University")
 st.markdown("**Group Members:** Yusuf Abdinasir Warfa, Murut Tsegu Gebretsadik, Abdirizak Hashim Ali")
 st.markdown("**Supervisor:** Dr. Öğr. Üyesi Sohaib K. M. Abujayyab")
+st.warning("Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.")
 st.markdown("---")
 
 @st.cache_data
@@ -23,7 +27,6 @@ def load_model_bundle():
 df = load_data()
 bundle = load_model_bundle()
 
-# support both new bundle dict and old plain model
 if isinstance(bundle, dict):
     model = bundle['model']
     feature_cols = bundle['features']
@@ -31,42 +34,106 @@ else:
     model = bundle
     feature_cols = list(model.feature_names_in_) if hasattr(model, "feature_names_in_") else None
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["🗺️ Map & Search", "💰 Fair Price Check", "🌍 Scenario Simulation", "📊 Price Index", "⚙️ Model Retrain"])
+def predict_unit(df_rows):
+    if feature_cols is None:
+        return np.expm1(model.predict(df_rows)) if len(df_rows.shape) > 1 else np.expm1(model.predict(df_rows.to_frame().T))
+    X = df_rows[feature_cols].apply(pd.to_numeric, errors='coerce').fillna(0)
+    if X.ndim == 1:
+        X = X.to_frame().T
+    pred_log = model.predict(X)
+    return np.expm1(pred_log)
 
-# --- TAB 1: MAP & SEARCH ---
+def zoning_options():
+    opts = ["All"]
+    for c in df.columns:
+        if c.startswith("imar_durumu_"):
+            opts.append(c.replace("imar_durumu_", ""))
+    return opts
+
+# Precompute predicted unit values for all rows (cheap, 300 rows)
+try:
+    df = df.copy()
+    df["pred_unit_tl_m2"] = predict_unit(df)
+except Exception:
+    df["pred_unit_tl_m2"] = np.nan
+
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "🗺️ Map & Search",
+    "💰 Fair Price Check",
+    "🌍 Scenario Simulation",
+    "📊 Price Index",
+    "⚙️ Model Retrain"
+])
+
+# ---------------- TAB 1 ----------------
 with tab1:
     st.header("Search & Visualize Listings")
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4 = st.columns(4)
     with col1:
         max_price = st.slider("Max Budget (TL)", int(df['fiyat_tl'].min()), int(df['fiyat_tl'].max()), int(df['fiyat_tl'].max()/2))
     with col2:
         min_area = st.slider("Min Area (m²)", int(df['m2'].min()), int(df['m2'].max()), 500)
     with col3:
-        imar_filter = st.selectbox("Filter by Zoning (Any Encoded)", ["All", "Konut", "Tarla", "Villa", "Ticari"])
-    
-    filtered_df = df[(df['fiyat_tl'] <= max_price) & (df['m2'] >= min_area)]
-    
+        imar_filter = st.selectbox("Filter by Zoning", zoning_options())
+    with col4:
+        value_class_filter = st.selectbox("Filter by Value Class", ["All", "Low", "Medium", "High"])
+
+    filtered_df = df[(df['fiyat_tl'] <= max_price) & (df['m2'] >= min_area)].copy()
+
     if imar_filter != "All":
         col_name = f"imar_durumu_{imar_filter}"
         if col_name in filtered_df.columns:
             filtered_df = filtered_df[filtered_df[col_name] == 1]
-        
+
+    q1, q2 = df['unit_tl_m2'].quantile([0.33, 0.66])
+    filtered_df['value_class'] = np.where(filtered_df['unit_tl_m2'] <= q1, 'Low',
+                                  np.where(filtered_df['unit_tl_m2'] <= q2, 'Medium', 'High'))
+    if value_class_filter != "All":
+        filtered_df = filtered_df[filtered_df['value_class'] == value_class_filter]
+
+    # Best value: sort by unit_tl_m2 ascending (lowest price per m²)
+    best_value = filtered_df.sort_values('unit_tl_m2').head(10)
+
     m = folium.Map(location=[40.73, 31.60], zoom_start=9)
+    color_map = {'Low': 'green', 'Medium': 'orange', 'High': 'red'}
     for idx, row in filtered_df.iterrows():
+        zcol = "Unknown"
+        for c in df.columns:
+            if c.startswith("imar_durumu_") and row.get(c) == 1:
+                zcol = c.replace("imar_durumu_", "")
+                break
         folium.CircleMarker(
             location=[row['lat'], row['lon']],
             radius=5,
-            popup=f"Price: {row['fiyat_tl']:,.0f} TL<br>Area: {row['m2']} m²",
-            color="blue", fill=True
+            popup=(f"<b>Listing {int(row.get('point_id', idx))}</b><br>"
+                   f"Price: {row['fiyat_tl']:,.0f} TL<br>"
+                   f"Area: {row['m2']:,.0f} m²<br>"
+                   f"Zoning: {zcol}<br>"
+                   f"Unit TL/m²: {row['unit_tl_m2']:,.0f}<br>"
+                   f"Predicted TL/m²: {row['pred_unit_tl_m2']:,.0f}<br>"
+                   f"Value class: {row['value_class']}"),
+            color=color_map.get(row['value_class'], 'blue'),
+            fill=True,
+            fill_opacity=0.8
         ).add_to(m)
     folium_static(m)
     st.write(f"Showing {len(filtered_df)} listings.")
 
-# --- TAB 2: FAIR PRICE CHECK ---
+    st.subheader("Best-value options (lowest asking TL/m²)")
+    st.dataframe(best_value[['point_id', 'lat', 'lon', 'm2', 'fiyat_tl', 'unit_tl_m2', 'pred_unit_tl_m2', 'value_class']].head(10))
+
+    st.download_button(
+        "Download filtered results (CSV)",
+        data=filtered_df.to_csv(index=False).encode("utf-8"),
+        file_name="bolu_filtered_results.csv",
+        mime="text/csv"
+    )
+
+# ---------------- TAB 2 ----------------
 with tab2:
     st.header("Is the asking price fair?")
     st.write("Enter details to compare asking price vs predicted value.")
-    
+
     col1, col2, col3 = st.columns(3)
     with col1:
         ask_price = st.number_input("Asking Price (TL)", min_value=10000, value=2000000)
@@ -75,40 +142,50 @@ with tab2:
         lat_in = st.number_input("Latitude", value=40.73)
         lon_in = st.number_input("Longitude", value=31.60)
     with col3:
-        imar_in = st.selectbox("İmar Durumu (Zoning)", ["Konut", "Tarla", "Villa", "Ticari"])
-        
+        imar_in = st.selectbox("İmar Durumu (Zoning)", [o for o in zoning_options() if o != "All"][:10] or ["Konut"])
+
     if st.button("Check Price"):
         distances = ((df['lat'] - lat_in)**2 + (df['lon'] - lon_in)**2)**0.5
         nearest_idx = distances.idxmin()
         features = df.iloc[nearest_idx].copy()
-        
         features['m2'] = m2_input
-        
+
         for col in features.index:
             if col.startswith('imar_durumu_'):
                 features[col] = 0
         chosen_col = f"imar_durumu_{imar_in}"
         if chosen_col in features.index:
             features[chosen_col] = 1
-            
+
         X_input = features[feature_cols].to_frame().T if feature_cols else pd.DataFrame([features])
         X_input = X_input.apply(pd.to_numeric, errors='coerce').fillna(0)
-        
-        pred_log = model.predict(X_input)[0]
-        pred_real_m2 = np.expm1(pred_log) 
-        pred_total = pred_real_m2 * m2_input
-        
-        diff_pct = ((ask_price - pred_total) / pred_total) * 100
-        
-        if diff_pct > 15:
-            st.error(f"🚨 OVERPRICED by {diff_pct:.1f}%. Predicted value: {pred_total:,.0f} TL")
-        elif diff_pct < -15:
-            st.success(f"🎉 UNDERPRICED by {-diff_pct:.1f}%. Predicted value: {pred_total:,.0f} TL")
-        else:
-            st.info(f"✅ FAIR PRICE (Within ±15%). Predicted value: {pred_total:,.0f} TL")
 
-# --- TAB 3: SCENARIO SIMULATION ---
-# --- TAB 3: SCENARIO SIMULATION ---
+        pred_log = model.predict(X_input)[0]
+        pred_unit = np.expm1(pred_log)
+        pred_total = pred_unit * m2_input
+        diff_pct = ((ask_price - pred_total) / pred_total) * 100
+
+        st.write(f"**Predicted unit value:** {pred_unit:,.0f} TL/m²")
+        st.write(f"**Predicted total value:** {pred_total:,.0f} TL")
+
+        if diff_pct > 15:
+            st.error(f"🚨 OVERPRICED by {diff_pct:.1f}%")
+        elif diff_pct < -15:
+            st.success(f"🎉 UNDERPRICED by {-diff_pct:.1f}%")
+        else:
+            st.info(f"✅ FAIR PRICE (Within ±15%)")
+
+        res = pd.DataFrame([{
+            "lat": lat_in, "lon": lon_in, "m2": m2_input, "zoning": imar_in,
+            "asking_price": ask_price, "pred_unit_tl_m2": pred_unit,
+            "pred_total_tl": pred_total, "diff_pct": diff_pct
+        }])
+        st.download_button("Download this result (CSV)",
+                           data=res.to_csv(index=False).encode("utf-8"),
+                           file_name="fair_price_result.csv",
+                           mime="text/csv")
+
+# ---------------- TAB 3 ----------------
 with tab3:
     st.header("🌍 Scenario Simulation")
     st.write("Change Emsal, add a new park, or add new development (nightlights), and see the predicted change in land value.")
@@ -132,7 +209,6 @@ with tab3:
         pred_base_log = model.predict(X_base)[0]
         pred_base = np.expm1(pred_base_log)
 
-        # Scenario: change emsal, park distance, nightlights
         scenario_features = baseline_features.copy()
         if 'kaks_emsal' in scenario_features.index:
             scenario_features['kaks_emsal'] = new_emsal
@@ -161,31 +237,76 @@ with tab3:
         else:
             st.info("No change in predicted value.")
 
-# --- TAB 4: PRICE INDEX ---
+# ---------------- TAB 4 ----------------
 with tab4:
-    st.header("Land Price Index Map (Median = 100)")
-    
-    overall_median = df['unit_tl_m2'].median()
-    df['lat_bin'] = pd.cut(df['lat'], bins=10)
-    index_df = df.groupby('lat_bin', observed=False)['unit_tl_m2'].median() / overall_median * 100
-    index_df.index = index_df.index.astype(str)
-    
-    st.bar_chart(index_df)
-    st.write("Index > 100 means more expensive than the study area median.")
+    st.header("Land Price Index (Median = 100)")
+    st.write("Price index by district (ilçe), based on median unit TL/m².")
 
-# --- TAB 5: RETRAIN ---
+    ilce_cols = [c for c in df.columns if c.startswith('ilce_')]
+    if ilce_cols:
+        df['ilce_name'] = df[ilce_cols].idxmax(axis=1).str.replace('ilce_', '', regex=False)
+    else:
+        df['ilce_name'] = "Unknown"
+
+    overall_median = df['unit_tl_m2'].median()
+    idx_by_ilce = df.groupby('ilce_name')['unit_tl_m2'].median() / overall_median * 100
+    idx_by_ilce = idx_by_ilce.sort_values(ascending=False)
+    idx_by_ilce.index = idx_by_ilce.index.astype(str)
+
+    st.bar_chart(idx_by_ilce)
+    st.write("Index > 100 means more expensive than the study area median (median = 100).")
+
+    st.download_button("Download price index table (CSV)",
+                       data=idx_by_ilce.reset_index().rename(columns={'unit_tl_m2': 'price_index'}).to_csv(index=False).encode("utf-8"),
+                       file_name="price_index_by_district.csv",
+                       mime="text/csv")
+
+# ---------------- TAB 5 ----------------
 with tab5:
     st.header("Upload New Data & Retrain Model")
+    st.write("Upload new listings CSV. Required columns: lat, lon, m2, unit_tl_m2 (and ideally all feature columns).")
+
     uploaded_file = st.file_uploader("Upload new listings (CSV)", type="csv")
     if uploaded_file is not None:
-        new_data = pd.read_csv(uploaded_file)
-        st.write("New Data Preview:", new_data.head())
-        
-        if st.button("Retrain Model"):
-            st.write("Retraining model... (This is a demo, in reality it takes time)")
-            st.success("Model retrained successfully! Version 2.0")
-            st.write("Accuracy before: R²_log = 0.40")
-            st.write("Accuracy after: R²_log = 0.42 (Example)")
+        try:
+            new_data = pd.read_csv(uploaded_file)
+        except Exception as e:
+            st.error(f"Could not read CSV: {e}")
+            new_data = None
+
+        if new_data is not None:
+            st.write("New Data Preview:", new_data.head())
+
+            required = ["lat", "lon", "m2", "unit_tl_m2"]
+            missing = [c for c in required if c not in new_data.columns]
+            if missing:
+                st.error(f"Missing required columns: {missing}")
+            else:
+                lat_ok = new_data['lat'].between(40.1, 41.2).all()
+                lon_ok = new_data['lon'].between(30.5, 32.5).all()
+                if not (lat_ok and lon_ok):
+                    st.error("Coordinates outside Bolu bbox (lat 40.1–41.2, lon 30.5–32.5).")
+                else:
+                    # Fill missing feature columns with 0 if absent
+                    for c in (feature_cols or []):
+                        if c not in new_data.columns:
+                            new_data[c] = 0
+
+                    old_r2 = r2_score(df['unit_tl_m2'], predict_unit(df)) if len(df) > 1 else np.nan
+
+                    if st.button("Retrain Model"):
+                        combined = pd.concat([df, new_data], ignore_index=True)
+                        y_comb = np.log1p(combined['unit_tl_m2'].values)
+                        X_comb = combined[feature_cols].apply(pd.to_numeric, errors='coerce').fillna(0)
+                        new_model = RandomForestRegressor(n_estimators=300, random_state=42)
+                        new_model.fit(X_comb, y_comb)
+                        new_pred = np.expm1(new_model.predict(new_data[feature_cols].apply(pd.to_numeric, errors='coerce').fillna(0)))
+                        new_r2 = r2_score(new_data['unit_tl_m2'], new_pred) if len(new_data) > 1 else np.nan
+
+                        st.success(f"Model retrained successfully! Version {datetime.now().strftime('%Y%m%d_%H%M')}")
+                        st.write(f"Accuracy before (R² on existing data): {old_r2:.3f}")
+                        st.write(f"Accuracy after (R² on uploaded data): {new_r2:.3f}")
+                        st.write("Updated model is kept in this session; export or redeploy if you want it permanent.")
 
 st.markdown("---")
 st.caption("Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.")
