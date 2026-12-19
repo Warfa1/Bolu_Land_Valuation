@@ -257,7 +257,7 @@ with tab3:
 # ---------------- TAB 4 ----------------
 with tab4:
     st.header("Land Price Index (Median = 100)")
-    st.write("Price index by district (ilçe), based on median unit TL/m².")
+    st.write("Price index by district (ilçe), based on median unit TL/m². Index 100 = study-area median.")
 
     ilce_cols = [c for c in df.columns if c.startswith('ilce_')]
     if ilce_cols:
@@ -268,15 +268,53 @@ with tab4:
     overall_median = df['unit_tl_m2'].median()
     idx_by_ilce = df.groupby('ilce_name')['unit_tl_m2'].median() / overall_median * 100
     idx_by_ilce = idx_by_ilce.sort_values(ascending=False)
+
+    centroids = df.groupby('ilce_name')[['lat', 'lon']].mean().reset_index()
+    centroids = centroids.merge(idx_by_ilce.rename('index').reset_index(), on='ilce_name', how='left')
+
+    m2 = folium.Map(location=[40.73, 31.60], zoom_start=9)
+
+    def color_for(idx):
+        if idx >= 150:
+            return "darkred"
+        elif idx >= 100:
+            return "red"
+        elif idx >= 70:
+            return "orange"
+        elif idx >= 40:
+            return "lightgreen"
+        else:
+            return "green"
+
+    for _, r in centroids.iterrows():
+        folium.CircleMarker(
+            location=[r['lat'], r['lon']],
+            radius=14,
+            popup=f"<b>{r['ilce_name']}</b><br>Index: {r['index']:.0f} (median=100)",
+            color="black",
+            weight=1,
+            fill=True,
+            fill_color=color_for(r['index']),
+            fill_opacity=0.8
+        ).add_to(m2)
+
+    st_folium(m2, width=900, height=500, key="price_index_map")
+
+    st.markdown(
+        "**Legend (study-area median = 100):** "
+        "🟥 High (≥150) · 🔴 Above median (100–149) · 🟠 Moderate (70–99) · 🟢 Low (40–69) · 🟩 Very low (<40)"
+    )
+
     idx_by_ilce.index = idx_by_ilce.index.astype(str)
-
     st.bar_chart(idx_by_ilce)
-    st.write("Index > 100 means more expensive than the study area median (median = 100).")
+    st.write("Index > 100 means more expensive than the study area median.")
 
-    st.download_button("Download price index table (CSV)",
-                       data=idx_by_ilce.reset_index().rename(columns={'unit_tl_m2': 'price_index'}).to_csv(index=False).encode("utf-8"),
-                       file_name="price_index_by_district.csv",
-                       mime="text/csv")
+    st.download_button(
+        "Download price index table (CSV)",
+        data=idx_by_ilce.reset_index().rename(columns={'unit_tl_m2': 'price_index'}).to_csv(index=False).encode("utf-8"),
+        file_name="price_index_by_district.csv",
+        mime="text/csv"
+    )
 
 # ---------------- TAB 5 ----------------
 with tab5:
