@@ -38,47 +38,56 @@ else:
     model = bundle
     feature_cols = list(model.feature_names_in_) if hasattr(model, "feature_names_in_") else None
 
-# ---------- display-only label mapping ----------
-ZONING_MAP = {
-    "imar_durumu_BaÄŸ & BahÃ§e": "Bağ & Bahçe",
-    "imar_durumu_Konut": "Konut",
-    "imar_durumu_Sanayi": "Sanayi",
-    "imar_durumu_SaÄŸlÄ±k": "Sağlık",
-    "imar_durumu_Tarla": "Tarla",
-    "imar_durumu_Tarla + BaÄŸ": "Tarla + Bağ",
-    "imar_durumu_Tarla+BaÄŸ": "Tarla+Bağ",
-    "imar_durumu_Ticari": "Ticari",
-    "imar_durumu_Ticari + Konut": "Ticari + Konut",
-    "imar_durumu_Turizm + Konut": "Turizm + Konut",
-    "imar_durumu_Villa": "Villa",
-}
+def clean_zoning_label(col):
+    low = col.lower()
+    if "bah" in low:
+        return "Bağ & Bahçe"
+    if "konut" in low and "ticari" in low:
+        return "Ticari + Konut"
+    if "turizm" in low:
+        return "Turizm + Konut"
+    if "ticari" in low:
+        return "Ticari"
+    if "villa" in low:
+        return "Villa"
+    if "sanayi" in low:
+        return "Sanayi"
+    if "tarla" in low and "ba" in low:
+        return "Tarla + Bağ"
+    if "tarla" in low:
+        return "Tarla"
+    if "konut" in low:
+        return "Konut"
+    if "sa" in low and "l" in low:
+        return "Sağlık"
+    return col.replace("imar_durumu_", "")
 
-ILCE_MAP = {
-    "ilce_gerede": "Gerede",
-    "ilce_gÃ¶ynÃ¼k": "Göynük",
-    "ilce_kÄ±brÄ±scÄ±k": "Kıbrıscık",
-    "ilce_mengen": "Mengen",
-    "ilce_merkez": "Merkez",
-    "ilce_mudurnu": "Mudurnu",
-    "ilce_seben": "Seben",
-    "ilce_yeniÃ§aÄŸa": "Yeniçağa",
-}
+def clean_ilce_label(col):
+    low = col.lower()
+    if "gerede" in low:
+        return "Gerede"
+    if "mengen" in low:
+        return "Mengen"
+    if "merkez" in low:
+        return "Merkez"
+    if "mudurnu" in low:
+        return "Mudurnu"
+    if "seben" in low:
+        return "Seben"
+    if "yeni" in low:
+        return "Yeniçağa"
+    if "g" in low and "yn" in low:
+        return "Göynük"
+    if "br" in low and "sc" in low:
+        return "Kıbrıscık"
+    return col.replace("ilce_", "")
 
 def clean_label(s):
-    for k, v in ZONING_MAP.items():
-        if s == k:
-            return v
-    for k, v in ILCE_MAP.items():
-        if s == k:
-            return v
-    return (s.replace("BaÄŸ & BahÃ§e", "Bağ & Bahçe")
-             .replace("SaÄŸlÄ±k", "Sağlık")
-             .replace("gÃ¶ynÃ¼k", "Göynük")
-             .replace("kÄ±brÄ±scÄ±k", "Kıbrıscık")
-             .replace("yeniÃ§aÄŸa", "Yeniçağa")
-             .replace("MÃ¼stakil Tapulu", "Müstakil Tapulu")
-             .replace("Tarla + BaÄŸ", "Tarla + Bağ")
-             .replace("Tarla+BaÄŸ", "Tarla+Bağ"))
+    if s.startswith("imar_durumu_"):
+        return clean_zoning_label(s)
+    if s.startswith("ilce_"):
+        return clean_ilce_label(s)
+    return s
 
 def predict_unit(df_rows):
     if feature_cols is None:
@@ -93,7 +102,7 @@ def zoning_options():
     opts = ["All"]
     for c in df.columns:
         if c.startswith("imar_durumu_"):
-            opts.append(ZONING_MAP.get(c, clean_label(c.replace("imar_durumu_", ""))))
+            opts.append(clean_zoning_label(c))
     return opts
 
 BACKEND = "backend"
@@ -213,7 +222,7 @@ with tab1:
     if imar_filter != "All":
         match_col = None
         for c in df.columns:
-            if c.startswith("imar_durumu_") and ZONING_MAP.get(c, clean_label(c.replace("imar_durumu_", ""))) == imar_filter:
+            if c.startswith("imar_durumu_") and clean_zoning_label(c) == imar_filter:
                 match_col = c
                 break
         if match_col and match_col in filtered_df.columns:
@@ -233,7 +242,7 @@ with tab1:
         zcol = "Unknown"
         for c in df.columns:
             if c.startswith("imar_durumu_") and row.get(c) == 1:
-                zcol = ZONING_MAP.get(c, clean_label(c.replace("imar_durumu_", "")))
+                zcol = clean_zoning_label(c)
                 break
         folium.CircleMarker(
             location=[row['lat'], row['lon']],
@@ -326,7 +335,7 @@ with tab2:
 
             chosen_col = None
             for c in df.columns:
-                if c.startswith("imar_durumu_") and ZONING_MAP.get(c, clean_label(c.replace("imar_durumu_", ""))) == imar_in:
+                if c.startswith("imar_durumu_") and clean_zoning_label(c) == imar_in:
                     chosen_col = c
                     break
             if chosen_col and chosen_col in features.index:
@@ -419,7 +428,7 @@ with tab4:
 
     ilce_cols = [c for c in df.columns if c.startswith('ilce_')]
     if ilce_cols:
-        df['ilce_name'] = df[ilce_cols].idxmax(axis=1).map(lambda c: ILCE_MAP.get(c, clean_label(c.replace('ilce_', ''))))
+        df['ilce_name'] = df[ilce_cols].idxmax(axis=1).map(clean_ilce_label)
     else:
         df['ilce_name'] = "Unknown"
 
