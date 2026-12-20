@@ -38,7 +38,39 @@ else:
     model = bundle
     feature_cols = list(model.feature_names_in_) if hasattr(model, "feature_names_in_") else None
 
+# ---------- display-only label mapping ----------
+ZONING_MAP = {
+    "imar_durumu_BaÄŸ & BahÃ§e": "Bağ & Bahçe",
+    "imar_durumu_Konut": "Konut",
+    "imar_durumu_Sanayi": "Sanayi",
+    "imar_durumu_SaÄŸlÄ±k": "Sağlık",
+    "imar_durumu_Tarla": "Tarla",
+    "imar_durumu_Tarla + BaÄŸ": "Tarla + Bağ",
+    "imar_durumu_Tarla+BaÄŸ": "Tarla+Bağ",
+    "imar_durumu_Ticari": "Ticari",
+    "imar_durumu_Ticari + Konut": "Ticari + Konut",
+    "imar_durumu_Turizm + Konut": "Turizm + Konut",
+    "imar_durumu_Villa": "Villa",
+}
+
+ILCE_MAP = {
+    "ilce_gerede": "Gerede",
+    "ilce_gÃ¶ynÃ¼k": "Göynük",
+    "ilce_kÄ±brÄ±scÄ±k": "Kıbrıscık",
+    "ilce_mengen": "Mengen",
+    "ilce_merkez": "Merkez",
+    "ilce_mudurnu": "Mudurnu",
+    "ilce_seben": "Seben",
+    "ilce_yeniÃ§aÄŸa": "Yeniçağa",
+}
+
 def clean_label(s):
+    for k, v in ZONING_MAP.items():
+        if s == k:
+            return v
+    for k, v in ILCE_MAP.items():
+        if s == k:
+            return v
     return (s.replace("BaÄŸ & BahÃ§e", "Bağ & Bahçe")
              .replace("SaÄŸlÄ±k", "Sağlık")
              .replace("gÃ¶ynÃ¼k", "Göynük")
@@ -61,7 +93,7 @@ def zoning_options():
     opts = ["All"]
     for c in df.columns:
         if c.startswith("imar_durumu_"):
-            opts.append(clean_label(c.replace("imar_durumu_", "")))
+            opts.append(ZONING_MAP.get(c, clean_label(c.replace("imar_durumu_", ""))))
     return opts
 
 BACKEND = "backend"
@@ -181,7 +213,7 @@ with tab1:
     if imar_filter != "All":
         match_col = None
         for c in df.columns:
-            if c.startswith("imar_durumu_") and clean_label(c.replace("imar_durumu_", "")) == imar_filter:
+            if c.startswith("imar_durumu_") and ZONING_MAP.get(c, clean_label(c.replace("imar_durumu_", ""))) == imar_filter:
                 match_col = c
                 break
         if match_col and match_col in filtered_df.columns:
@@ -201,7 +233,7 @@ with tab1:
         zcol = "Unknown"
         for c in df.columns:
             if c.startswith("imar_durumu_") and row.get(c) == 1:
-                zcol = clean_label(c.replace("imar_durumu_", ""))
+                zcol = ZONING_MAP.get(c, clean_label(c.replace("imar_durumu_", "")))
                 break
         folium.CircleMarker(
             location=[row['lat'], row['lon']],
@@ -294,7 +326,7 @@ with tab2:
 
             chosen_col = None
             for c in df.columns:
-                if c.startswith("imar_durumu_") and clean_label(c.replace("imar_durumu_", "")) == imar_in:
+                if c.startswith("imar_durumu_") and ZONING_MAP.get(c, clean_label(c.replace("imar_durumu_", ""))) == imar_in:
                     chosen_col = c
                     break
             if chosen_col and chosen_col in features.index:
@@ -387,7 +419,7 @@ with tab4:
 
     ilce_cols = [c for c in df.columns if c.startswith('ilce_')]
     if ilce_cols:
-        df['ilce_name'] = df[ilce_cols].idxmax(axis=1).str.replace('ilce_', '', regex=False).map(clean_label)
+        df['ilce_name'] = df[ilce_cols].idxmax(axis=1).map(lambda c: ILCE_MAP.get(c, clean_label(c.replace('ilce_', ''))))
     else:
         df['ilce_name'] = "Unknown"
 
