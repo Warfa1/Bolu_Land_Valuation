@@ -12,14 +12,128 @@ import geopandas as gpd
 import rasterio
 import os
 
-st.set_page_config(page_title="Bolu Land Valuation DSS", layout="wide")
-st.title("Bolu Land Parcel Valuation System")
-st.markdown("**Course:** CME434 Geographic Information Systems | **University:** Karabük University")
-st.markdown("**Group Members:** Yusuf Abdinasir Warfa - 2210213622 , Muruts Tsegu Gebretsadik - 2210205569 , Abdirizak Hashim Ali - 2210213569")
-st.markdown("**Supervisor:** Dr. Öğr. Üyesi Sohaib K. M. Abujayyab")
-st.warning("Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.")
-st.markdown("---")
+st.set_page_config(page_title="Bolu Land Valuation DSS", page_icon="🏞️", layout="wide")
 
+# ============================================================
+# STYLE ONLY (no logic): custom CSS + header + disclaimer
+# ============================================================
+st.markdown(
+    """
+<style>
+/* ---------- page ---------- */
+.block-container { padding-top: 1.6rem; padding-bottom: 2rem; max-width: 1250px; }
+h1, h2, h3 { letter-spacing: -0.01em; }
+h2 { color: #164e7d; border-bottom: 2px solid rgba(22,78,125,0.18); padding-bottom: 0.35rem; }
+h3 { color: #1d6aa5; }
+
+/* ---------- hero header ---------- */
+.hero {
+    background: linear-gradient(135deg, #123f66 0%, #1d6aa5 60%, #2e8bc0 100%);
+    color: #ffffff;
+    padding: 1.6rem 1.9rem 1.4rem 1.9rem;
+    border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(18,63,102,0.25);
+    margin-bottom: 1rem;
+}
+.hero .kicker { font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.8; font-weight: 600; }
+.hero .title { font-size: 2.1rem; font-weight: 800; line-height: 1.15; margin: 0.25rem 0 0.35rem 0; }
+.hero .sub { font-size: 0.98rem; opacity: 0.92; margin-bottom: 0.9rem; }
+.hero .chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.7rem; }
+.hero .chip {
+    background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.28);
+    padding: 0.28rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.82rem;
+}
+.hero .sup { font-size: 0.88rem; opacity: 0.92; }
+
+/* ---------- disclaimer ---------- */
+.disclaimer {
+    background: rgba(183,100,20,0.10);
+    border-left: 5px solid #b76414;
+    padding: 0.7rem 1rem;
+    border-radius: 8px;
+    font-size: 0.92rem;
+    margin-bottom: 0.6rem;
+}
+
+/* ---------- tabs ---------- */
+.stTabs [data-baseweb="tab-list"] { gap: 6px; border-bottom: 2px solid rgba(22,78,125,0.15); }
+.stTabs [data-baseweb="tab"] {
+    height: 46px;
+    padding: 0 18px;
+    border-radius: 10px 10px 0 0;
+    background: rgba(22,78,125,0.06);
+    font-weight: 600;
+}
+.stTabs [aria-selected="true"] {
+    background: linear-gradient(180deg, #1d6aa5, #164e7d) !important;
+    color: #ffffff !important;
+}
+.stTabs [aria-selected="true"] p { color: #ffffff !important; }
+.stTabs [data-baseweb="tab-highlight"] { display: none; }
+
+/* ---------- buttons ---------- */
+.stButton > button, .stDownloadButton > button {
+    background: linear-gradient(180deg, #1d6aa5, #164e7d);
+    color: #ffffff;
+    border: none;
+    border-radius: 10px;
+    padding: 0.55rem 1.3rem;
+    font-weight: 600;
+    box-shadow: 0 3px 10px rgba(22,78,125,0.25);
+    transition: transform 0.08s ease, box-shadow 0.15s ease;
+}
+.stButton > button:hover, .stDownloadButton > button:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 14px rgba(22,78,125,0.32);
+    color: #ffffff;
+    border: none;
+}
+
+/* ---------- inputs, tables, alerts, maps ---------- */
+div[data-testid="stAlert"] { border-radius: 12px; }
+div[data-testid="stDataFrame"] { border: 1px solid rgba(22,78,125,0.18); border-radius: 12px; overflow: hidden; }
+div[data-testid="stNumberInput"], div[data-testid="stSelectbox"], div[data-testid="stSlider"] { padding-bottom: 0.2rem; }
+iframe { border-radius: 14px; border: 1px solid rgba(22,78,125,0.2); }
+hr { margin: 1.2rem 0; }
+
+/* ---------- footer ---------- */
+.footer {
+    text-align: center;
+    font-size: 0.85rem;
+    opacity: 0.85;
+    padding: 0.8rem 0 0.2rem 0;
+}
+#MainMenu { visibility: hidden; }
+footer { visibility: hidden; }
+</style>
+""",
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+<div class="hero">
+<div class="kicker">CME434 · Geographic Information Systems · Karabük University</div>
+<div class="title">Bolu Land Parcel Valuation System</div>
+<div class="sub">GIS and machine-learning decision support for land value in Bolu Province, Türkiye</div>
+<div class="chips">
+<span class="chip">👤 Yusuf Abdinasir Warfa · 2210213622</span>
+<span class="chip">👤 Muruts Tsegu Gebretsadik · 2210205569</span>
+<span class="chip">👤 Abdirizak Hashim Ali · 2210213569</span>
+</div>
+<div class="sup"><b>Supervisor:</b> Dr. Öğr. Üyesi Sohaib K. M. Abujayyab</div>
+</div>
+<div class="disclaimer">⚠️ <b>Disclaimer:</b> The results are guidance only and not an official appraisal by a licensed valuation expert.</div>
+""",
+    unsafe_allow_html=True,
+)
+
+# ============================================================
+# LOGIC (unchanged)
+# ============================================================
 @st.cache_data
 def load_data():
     return pd.read_csv('regression_dataset.csv')
@@ -530,4 +644,8 @@ with tab5:
                         st.write("Updated model is kept in this session; export or redeploy if you want it permanent.")
 
 st.markdown("---")
-st.caption("Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.")
+st.markdown(
+    '<div class="footer">⚠️ Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.<br>'
+    'CME434 · Karabük University · Bolu Land Parcel Valuation System</div>',
+    unsafe_allow_html=True,
+)
