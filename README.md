@@ -8,7 +8,7 @@
 - Yusuf Abdinasir Warfa — 2210213622
 - Abdirizak Hashim Ali — 2210213569
 - Muruts Tsegu Gebretsadik — 2210205569
-
+ 
 ## Hosted Web GIS Application
 https://bolulandvaluation-eaz7abcuet8dxvyxd5du2i.streamlit.app
 
