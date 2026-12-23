@@ -4,15 +4,15 @@ import numpy as np
 import joblib
 import folium
 from streamlit_folium import st_folium
+from branca.colormap import LinearColormap
 from datetime import datetime
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score
 from shapely.geometry import Point
 import geopandas as gpd
 import rasterio
-import os
 import json
-from branca.colormap import LinearColormap
+import os
 
 st.set_page_config(page_title="Bolu Land Valuation DSS", page_icon="🏞️", layout="wide")
 
@@ -23,78 +23,17 @@ st.markdown(
     """
 <style>
 .block-container { padding-top: 1.6rem; padding-bottom: 2rem; max-width: 1250px; }
-h1, h2, h3 { letter-spacing: -0.01em; }
-h2 { color: #164e7d; border-bottom: 2px solid rgba(22,78,125,0.18); padding-bottom: 0.35rem; }
-h3 { color: #1d6aa5; }
-.hero {
-    background: linear-gradient(135deg, #123f66 0%, #1d6aa5 60%, #2e8bc0 100%);
-    color: #ffffff;
-    padding: 1.6rem 1.9rem 1.4rem 1.9rem;
-    border-radius: 16px;
-    box-shadow: 0 8px 24px rgba(18,63,102,0.25);
-    margin-bottom: 1rem;
-}
-.hero .kicker { font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.8; font-weight: 600; }
-.hero .title { font-size: 2.1rem; font-weight: 800; line-height: 1.15; margin: 0.25rem 0 0.35rem 0; }
-.hero .sub { font-size: 0.98rem; opacity: 0.92; margin-bottom: 0.9rem; }
-.hero .chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.7rem; }
-.hero .chip {
-    background: rgba(255,255,255,0.16);
-    border: 1px solid rgba(255,255,255,0.28);
-    padding: 0.28rem 0.7rem;
-    border-radius: 999px;
-    font-size: 0.82rem;
-}
-.hero .sup { font-size: 0.88rem; opacity: 0.92; }
-.disclaimer {
-    background: rgba(183,100,20,0.10);
-    border-left: 5px solid #b76414;
-    padding: 0.7rem 1rem;
-    border-radius: 8px;
-    font-size: 0.92rem;
-    margin-bottom: 0.6rem;
-}
-.stTabs [data-baseweb="tab-list"] { gap: 6px; border-bottom: 2px solid rgba(22,78,125,0.15); }
-.stTabs [data-baseweb="tab"] {
-    height: 46px;
-    padding: 0 18px;
-    border-radius: 10px 10px 0 0;
-    background: rgba(22,78,125,0.06);
-    font-weight: 600;
-}
-.stTabs [aria-selected="true"] {
-    background: linear-gradient(180deg, #1d6aa5, #164e7d) !important;
-    color: #ffffff !important;
-}
-.stTabs [aria-selected="true"] p { color: #ffffff !important; }
-.stTabs [data-baseweb="tab-highlight"] { display: none; }
-.stButton > button, .stDownloadButton > button {
-    background: linear-gradient(180deg, #1d6aa5, #164e7d);
-    color: #ffffff;
-    border: none;
-    border-radius: 10px;
-    padding: 0.55rem 1.3rem;
-    font-weight: 600;
-    box-shadow: 0 3px 10px rgba(22,78,125,0.25);
-    transition: transform 0.08s ease, box-shadow 0.15s ease;
-}
-.stButton > button:hover, .stDownloadButton > button:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 6px 14px rgba(22,78,125,0.32);
-    color: #ffffff;
-    border: none;
-}
-div[data-testid="stAlert"] { border-radius: 12px; }
-div[data-testid="stDataFrame"] { border: 1px solid rgba(22,78,125,0.18); border-radius: 12px; overflow: hidden; }
-div[data-testid="stNumberInput"], div[data-testid="stSelectbox"], div[data-testid="stSlider"] { padding-bottom: 0.2rem; }
-iframe { border-radius: 14px; border: 1px solid rgba(22,78,125,0.2); }
-hr { margin: 1.2rem 0; }
-.footer {
-    text-align: center;
-    font-size: 0.85rem;
-    opacity: 0.85;
-    padding: 0.8rem 0 0.2rem 0;
-}
+.hero { background: #12343b; color: #ffffff; padding: 1.5rem 1.8rem; border-radius: 12px; margin-bottom: 1rem; }
+.hero .kicker, .hero .sub, .hero .sup { font-size: 0.92rem; opacity: 0.85; }
+.hero .title { font-size: 2rem; font-weight: 700; line-height: 1.2; margin: 0.3rem 0; }
+.hero .chips { display: flex; flex-wrap: wrap; gap: 1.2rem; margin: 0.8rem 0 0.3rem 0; font-size: 0.85rem; }
+.disclaimer { background: rgba(201,121,28,0.10); border-left: 4px solid #c9791c; padding: 0.6rem 1rem; margin-bottom: 0.8rem; font-size: 0.92rem; }
+.stTabs [data-baseweb="tab-highlight"] { background: #1b7f79; }
+.stTabs [aria-selected="true"] p { color: #1b7f79; font-weight: 700; }
+.stButton > button, .stDownloadButton > button { background: #1b7f79; color: #ffffff; border: none; border-radius: 8px; }
+.stButton > button:hover, .stDownloadButton > button:hover { background: #15655f; color: #ffffff; }
+iframe { border-radius: 10px; }
+.footer { text-align: center; font-size: 0.85rem; opacity: 0.85; padding: 0.8rem 0 0.2rem 0; }
 #MainMenu { visibility: hidden; }
 footer { visibility: hidden; }
 </style>
@@ -121,7 +60,7 @@ st.markdown(
 )
 
 # ============================================================
-# LOGIC
+# LOGIC (unchanged) + heatmap data load
 # ============================================================
 @st.cache_data
 def load_data():
@@ -343,49 +282,44 @@ with tab1:
     if value_class_filter != "All":
         filtered_df = filtered_df[filtered_df['value_class'] == value_class_filter]
 
+    # asking vs predicted (within 15% counts as fair)
+    ratio = filtered_df['unit_tl_m2'] / filtered_df['pred_unit_tl_m2']
+    filtered_df['price_check'] = np.select(
+        [ratio > 1.15, ratio < 0.85, ratio.notna()],
+        ['Overpriced', 'Underpriced', 'Fair'],
+        default='Unknown')
+
     best_value = filtered_df.sort_values('unit_tl_m2').head(10)
 
-    c1, c2 = st.columns(2)
-    with c1:
-        show_heat = st.checkbox("Show predicted heatmap surface", value=True, key="heat_surface")
-    with c2:
-        color_mode = st.radio("Color points by", ["Value class", "Price check"], horizontal=True, key="color_mode")
+    show_heat = st.checkbox("Show predicted heatmap surface", value=True, key="heat_surface")
+    color_mode = st.radio("Color points by", ["Value class", "Price check"], horizontal=True, key="color_mode")
 
-    if color_mode == "Price check":
-        ratio = filtered_df['unit_tl_m2'] / filtered_df['pred_unit_tl_m2']
-        filtered_df['color_key'] = np.select(
-            [ratio > 1.15, ratio < 0.85, ratio.notna()],
-            ['Overpriced', 'Underpriced', 'Fair'], default='Unknown')
-        color_map = {'Underpriced': 'green', 'Fair': 'steelblue', 'Overpriced': 'red', 'Unknown': 'gray'}
-    else:
-        filtered_df['color_key'] = filtered_df['value_class']
-        color_map = {'Low': 'green', 'Medium': 'orange', 'High': 'red'}
+    m = folium.Map(
+        location=[40.73, 31.60],
+        zoom_start=9,
+        tiles="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        attr="Tiles © Esri",
+    )
 
-    m = folium.Map(location=[40.73, 31.60], zoom_start=9, control_scale=True,
-                   tiles="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-                   attr="Tiles © Esri")
-
-    meta = None
     if os.path.exists("heatmap_breaks.json"):
         with open("heatmap_breaks.json") as f:
             meta = json.load(f)
         w, s, e, n = meta["bounds"]
         m.fit_bounds([[s, w], [n, e]])
-
-    if show_heat and meta is not None and os.path.exists("heatmap_surface.png"):
-        folium.raster_layers.ImageOverlay(
-            image="heatmap_surface.png",
-            bounds=[[s, w], [n, e]],
-            opacity=0.75,
-            interactive=False,
-            zindex=1,
-        ).add_to(m)
-        LinearColormap(
-            ["#ffffcc", "#fed976", "#fd8d3c", "#e31a1c", "#800026"],
-            vmin=meta["breaks"][0],
-            vmax=meta["breaks"][-1],
-            caption="Predicted land value (TL/m²)",
-        ).add_to(m)
+        if show_heat and os.path.exists("heatmap_surface.png"):
+            folium.raster_layers.ImageOverlay(
+                image="heatmap_surface.png",
+                bounds=[[s, w], [n, e]],
+                opacity=0.85,
+                interactive=False,
+                zindex=1,
+            ).add_to(m)
+            LinearColormap(
+                ["#ffffcc", "#fed976", "#fd8d3c", "#e31a1c", "#800026"],
+                vmin=meta["breaks"][0],
+                vmax=meta["breaks"][-1],
+                caption="Predicted land value (TL/m²)",
+            ).add_to(m)
 
     if os.path.exists("bolu_boundary.geojson"):
         folium.GeoJson(
@@ -393,6 +327,15 @@ with tab1:
             name="Bolu boundary",
             style_function=lambda x: {"color": "black", "weight": 2, "fillOpacity": 0},
         ).add_to(m)
+
+    if color_mode == "Value class":
+        color_col = 'value_class'
+        color_map = {'Low': 'green', 'Medium': 'orange', 'High': 'red'}
+        st.caption("Points: green is low, orange is medium, red is high.")
+    else:
+        color_col = 'price_check'
+        color_map = {'Underpriced': 'green', 'Fair': 'blue', 'Overpriced': 'red', 'Unknown': 'gray'}
+        st.caption("Points: green is underpriced, blue is fair (within ±15%), red is overpriced.")
 
     for idx, row in filtered_df.iterrows():
         zcol = "Unknown"
@@ -402,8 +345,7 @@ with tab1:
                 break
         folium.CircleMarker(
             location=[row['lat'], row['lon']],
-            radius=4,
-            weight=1,
+            radius=5,
             popup=(f"<b>Listing {int(row.get('point_id', idx))}</b><br>"
                    f"Price: {row['fiyat_tl']:,.0f} TL<br>"
                    f"Area: {row['m2']:,.0f} m²<br>"
@@ -411,18 +353,13 @@ with tab1:
                    f"Unit TL/m²: {row['unit_tl_m2']:,.0f}<br>"
                    f"Predicted TL/m²: {row['pred_unit_tl_m2']:,.0f}<br>"
                    f"Value class: {row['value_class']}<br>"
-                   f"Price check: {row['color_key']}"),
-            color=color_map.get(row['color_key'], 'blue'),
+                   f"Price check: {row['price_check']}"),
+            color=color_map.get(row[color_col], 'gray'),
             fill=True,
-            fill_opacity=0.85,
+            fill_opacity=0.8
         ).add_to(m)
 
-    map_data = st_folium(m, width=1150, height=600, key="main_map")
-
-    if color_mode == "Price check":
-        st.caption("Green: underpriced. Blue: fair (±15%). Red: overpriced.")
-    else:
-        st.caption("Green: low. Orange: medium. Red: high.")
+    map_data = st_folium(m, width=900, height=550, key="main_map")
 
     if map_data and map_data.get("last_clicked"):
         click_lat = map_data["last_clicked"]["lat"]
@@ -681,4 +618,19 @@ with tab5:
                     if st.button("Retrain Model"):
                         combined = pd.concat([df, new_data], ignore_index=True)
                         y_comb = np.log1p(combined['unit_tl_m2'].values)
-                        X_
+                        X_comb = combined[feature_cols].apply(pd.to_numeric, errors='coerce').fillna(0)
+                        new_model = RandomForestRegressor(n_estimators=300, random_state=42)
+                        new_model.fit(X_comb, y_comb)
+                        new_pred = np.expm1(new_model.predict(new_data[feature_cols].apply(pd.to_numeric, errors='coerce').fillna(0)))
+                        new_r2 = r2_score(new_data['unit_tl_m2'], new_pred) if len(new_data) > 1 else np.nan
+
+                        st.success(f"Model retrained successfully! Version {datetime.now().strftime('%Y%m%d_%H%M')}")
+                        st.write(f"Accuracy before (R² on existing data): {old_r2:.3f}")
+                        st.write(f"Accuracy after (R² on uploaded data): {new_r2:.3f}")
+                        st.write("Updated model is kept in this session; export or redeploy if you want it permanent.")
+st.markdown("---")
+st.markdown(
+    '<div class="footer">⚠️ Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.<br>'
+    'CME434 · Karabük University · Bolu Land Parcel Valuation System</div>',
+    unsafe_allow_html=True,
+)
