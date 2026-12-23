@@ -11,6 +11,8 @@ from shapely.geometry import Point
 import geopandas as gpd
 import rasterio
 import os
+import json
+from branca.colormap import LinearColormap
 
 st.set_page_config(page_title="Bolu Land Valuation DSS", page_icon="🏞️", layout="wide")
 
@@ -119,7 +121,7 @@ st.markdown(
 )
 
 # ============================================================
-# LOGIC (unchanged) + heatmap data load
+# LOGIC
 # ============================================================
 @st.cache_data
 def load_data():
@@ -343,22 +345,48 @@ with tab1:
 
     best_value = filtered_df.sort_values('unit_tl_m2').head(10)
 
-    show_heat = st.checkbox("Show predicted heatmap surface", value=True, key="heat_surface")
+    c1, c2 = st.columns(2)
+    with c1:
+        show_heat = st.checkbox("Show predicted heatmap surface", value=True, key="heat_surface")
+    with c2:
+        color_mode = st.radio("Color points by", ["Value class", "Price check"], horizontal=True, key="color_mode")
 
-    m = folium.Map(location=[40.73, 31.60], zoom_start=9)
+    if color_mode == "Price check":
+        ratio = filtered_df['unit_tl_m2'] / filtered_df['pred_unit_tl_m2']
+        filtered_df['color_key'] = np.select(
+            [ratio > 1.15, ratio < 0.85, ratio.notna()],
+            ['Overpriced', 'Underpriced', 'Fair'], default='Unknown')
+        color_map = {'Underpriced': 'green', 'Fair': 'steelblue', 'Overpriced': 'red', 'Unknown': 'gray'}
+    else:
+        filtered_df['color_key'] = filtered_df['value_class']
+        color_map = {'Low': 'green', 'Medium': 'orange', 'High': 'red'}
 
-    if show_heat and os.path.exists("heatmap_surface.png"):
-        import json
+    m = folium.Map(location=[40.73, 31.60], zoom_start=9, control_scale=True,
+                   tiles="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+                   attr="Tiles © Esri")
+
+    meta = None
+    if os.path.exists("heatmap_breaks.json"):
         with open("heatmap_breaks.json") as f:
             meta = json.load(f)
-        bounds = meta["bounds"]
+        w, s, e, n = meta["bounds"]
+        m.fit_bounds([[s, w], [n, e]])
+
+    if show_heat and meta is not None and os.path.exists("heatmap_surface.png"):
         folium.raster_layers.ImageOverlay(
             image="heatmap_surface.png",
-            bounds=[[bounds[1], bounds[0]], [bounds[3], bounds[2]]],
-            opacity=0.85,
+            bounds=[[s, w], [n, e]],
+            opacity=0.75,
             interactive=False,
             zindex=1,
         ).add_to(m)
+        LinearColormap(
+            ["#ffffcc", "#fed976", "#fd8d3c", "#e31a1c", "#800026"],
+            vmin=meta["breaks"][0],
+            vmax=meta["breaks"][-1],
+            caption="Predicted land value (TL/m²)",
+        ).add_to(m)
+
     if os.path.exists("bolu_boundary.geojson"):
         folium.GeoJson(
             "bolu_boundary.geojson",
@@ -366,7 +394,6 @@ with tab1:
             style_function=lambda x: {"color": "black", "weight": 2, "fillOpacity": 0},
         ).add_to(m)
 
-    color_map = {'Low': 'green', 'Medium': 'orange', 'High': 'red'}
     for idx, row in filtered_df.iterrows():
         zcol = "Unknown"
         for c in df.columns:
@@ -375,30 +402,27 @@ with tab1:
                 break
         folium.CircleMarker(
             location=[row['lat'], row['lon']],
-            radius=5,
+            radius=4,
+            weight=1,
             popup=(f"<b>Listing {int(row.get('point_id', idx))}</b><br>"
                    f"Price: {row['fiyat_tl']:,.0f} TL<br>"
                    f"Area: {row['m2']:,.0f} m²<br>"
                    f"Zoning: {zcol}<br>"
                    f"Unit TL/m²: {row['unit_tl_m2']:,.0f}<br>"
                    f"Predicted TL/m²: {row['pred_unit_tl_m2']:,.0f}<br>"
-                   f"Value class: {row['value_class']}"),
-            color=color_map.get(row['value_class'], 'blue'),
+                   f"Value class: {row['value_class']}<br>"
+                   f"Price check: {row['color_key']}"),
+            color=color_map.get(row['color_key'], 'blue'),
             fill=True,
-            fill_opacity=0.8
+            fill_opacity=0.85,
         ).add_to(m)
 
-    map_data = st_folium(m, width=900, height=550, key="main_map")
+    map_data = st_folium(m, width=1150, height=600, key="main_map")
 
-    if os.path.exists("heatmap_breaks.json"):
-        import json
-        with open("heatmap_breaks.json") as f:
-            breaks = json.load(f)["breaks"]
-        cols = ["#ffffb2","#fecc5c","#fd8d3c","#f03b20","#bd0026"]
-        legend = ""
-        for i in range(len(breaks)-1):
-            legend += f'<span style="background:{cols[i]};padding:2px 10px;margin-right:4px;border-radius:3px;"></span>{breaks[i]:,.0f}–{breaks[i+1]:,.0f} &nbsp;&nbsp;'
-        st.markdown(f"**Predicted land value (TL/m²):** {legend}", unsafe_allow_html=True)
+    if color_mode == "Price check":
+        st.caption("Green: underpriced. Blue: fair (±15%). Red: overpriced.")
+    else:
+        st.caption("Green: low. Orange: medium. Red: high.")
 
     if map_data and map_data.get("last_clicked"):
         click_lat = map_data["last_clicked"]["lat"]
@@ -657,19 +681,4 @@ with tab5:
                     if st.button("Retrain Model"):
                         combined = pd.concat([df, new_data], ignore_index=True)
                         y_comb = np.log1p(combined['unit_tl_m2'].values)
-                        X_comb = combined[feature_cols].apply(pd.to_numeric, errors='coerce').fillna(0)
-                        new_model = RandomForestRegressor(n_estimators=300, random_state=42)
-                        new_model.fit(X_comb, y_comb)
-                        new_pred = np.expm1(new_model.predict(new_data[feature_cols].apply(pd.to_numeric, errors='coerce').fillna(0)))
-                        new_r2 = r2_score(new_data['unit_tl_m2'], new_pred) if len(new_data) > 1 else np.nan
-
-                        st.success(f"Model retrained successfully! Version {datetime.now().strftime('%Y%m%d_%H%M')}")
-                        st.write(f"Accuracy before (R² on existing data): {old_r2:.3f}")
-                        st.write(f"Accuracy after (R² on uploaded data): {new_r2:.3f}")
-                        st.write("Updated model is kept in this session; export or redeploy if you want it permanent.")
-st.markdown("---")
-st.markdown(
-    '<div class="footer">⚠️ Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.<br>'
-    'CME434 · Karabük University · Bolu Land Parcel Valuation System</div>',
-    unsafe_allow_html=True,
-)
+                        X_
