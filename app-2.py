@@ -360,21 +360,23 @@ with tab1:
 
     m = folium.Map(location=[40.73, 31.60], zoom_start=9)
 
-    if show_heat and grid_df is not None:
-        from folium.plugins import HeatMap
-        vals = grid_df['pred_tl_m2'].values.astype(float)
-        lo, hi = np.quantile(vals, 0.05), np.quantile(vals, 0.95)
-        heat_data = []
-        for r in grid_df.itertuples():
-            w = (float(r.pred_tl_m2) - lo) / (hi - lo + 1e-9)
-            w = float(np.clip(w, 0, 1))
-            heat_data.append([float(r.lat), float(r.lon), w])
-        HeatMap(
-            heat_data,
-            radius=18,
-            blur=15,
-            min_opacity=0.3,
-            gradient={0.2: '#ffffb2', 0.4: '#fecc5c', 0.6: '#fd8d3c', 0.8: '#f03b20', 1.0: '#bd0026'}
+    if show_heat and os.path.exists("heatmap_surface.png"):
+        import json
+        with open("heatmap_breaks.json") as f:
+            meta = json.load(f)
+        bounds = meta["bounds"]
+        folium.raster_layers.ImageOverlay(
+            image="heatmap_surface.png",
+            bounds=[[bounds[1], bounds[0]], [bounds[3], bounds[2]]],
+            opacity=0.85,
+            interactive=False,
+            zindex=1,
+        ).add_to(m)
+    if os.path.exists("bolu_boundary.geojson"):
+        folium.GeoJson(
+            "bolu_boundary.geojson",
+            name="Bolu boundary",
+            style_function=lambda x: {"color": "black", "weight": 2, "fillOpacity": 0},
         ).add_to(m)
 
     color_map = {'Low': 'green', 'Medium': 'orange', 'High': 'red'}
@@ -400,6 +402,16 @@ with tab1:
         ).add_to(m)
 
     map_data = st_folium(m, width=900, height=550, key="main_map")
+
+    if os.path.exists("heatmap_breaks.json"):
+        import json
+        with open("heatmap_breaks.json") as f:
+            breaks = json.load(f)["breaks"]
+        cols = ["#ffffb2","#fecc5c","#fd8d3c","#f03b20","#bd0026"]
+        legend = ""
+        for i in range(len(breaks)-1):
+            legend += f'<span style="background:{cols[i]};padding:2px 10px;margin-right:4px;border-radius:3px;"></span>{breaks[i]:,.0f}–{breaks[i+1]:,.0f} &nbsp;&nbsp;'
+        st.markdown(f"**Predicted land value (TL/m²):** {legend}", unsafe_allow_html=True)
 
     if map_data and map_data.get("last_clicked"):
         click_lat = map_data["last_clicked"]["lat"]
@@ -667,11 +679,4 @@ with tab5:
                         st.success(f"Model retrained successfully! Version {datetime.now().strftime('%Y%m%d_%H%M')}")
                         st.write(f"Accuracy before (R² on existing data): {old_r2:.3f}")
                         st.write(f"Accuracy after (R² on uploaded data): {new_r2:.3f}")
-                        st.write("Updated model is kept in this session; export or redeploy if you want it permanent.")
-
-st.markdown("---")
-st.markdown(
-    '<div class="footer">⚠️ Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.<br>'
-    'CME434 · Karabük University · Bolu Land Parcel Valuation System</div>',
-    unsafe_allow_html=True,
-)
+                        st.write("Updated model is kept
