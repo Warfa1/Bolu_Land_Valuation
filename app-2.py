@@ -20,13 +20,10 @@ st.set_page_config(page_title="Bolu Land Valuation DSS", page_icon="🏞️", la
 st.markdown(
     """
 <style>
-/* ---------- page ---------- */
 .block-container { padding-top: 1.6rem; padding-bottom: 2rem; max-width: 1250px; }
 h1, h2, h3 { letter-spacing: -0.01em; }
 h2 { color: #164e7d; border-bottom: 2px solid rgba(22,78,125,0.18); padding-bottom: 0.35rem; }
 h3 { color: #1d6aa5; }
-
-/* ---------- hero header ---------- */
 .hero {
     background: linear-gradient(135deg, #123f66 0%, #1d6aa5 60%, #2e8bc0 100%);
     color: #ffffff;
@@ -47,8 +44,6 @@ h3 { color: #1d6aa5; }
     font-size: 0.82rem;
 }
 .hero .sup { font-size: 0.88rem; opacity: 0.92; }
-
-/* ---------- disclaimer ---------- */
 .disclaimer {
     background: rgba(183,100,20,0.10);
     border-left: 5px solid #b76414;
@@ -57,8 +52,6 @@ h3 { color: #1d6aa5; }
     font-size: 0.92rem;
     margin-bottom: 0.6rem;
 }
-
-/* ---------- tabs ---------- */
 .stTabs [data-baseweb="tab-list"] { gap: 6px; border-bottom: 2px solid rgba(22,78,125,0.15); }
 .stTabs [data-baseweb="tab"] {
     height: 46px;
@@ -73,8 +66,6 @@ h3 { color: #1d6aa5; }
 }
 .stTabs [aria-selected="true"] p { color: #ffffff !important; }
 .stTabs [data-baseweb="tab-highlight"] { display: none; }
-
-/* ---------- buttons ---------- */
 .stButton > button, .stDownloadButton > button {
     background: linear-gradient(180deg, #1d6aa5, #164e7d);
     color: #ffffff;
@@ -91,15 +82,11 @@ h3 { color: #1d6aa5; }
     color: #ffffff;
     border: none;
 }
-
-/* ---------- inputs, tables, alerts, maps ---------- */
 div[data-testid="stAlert"] { border-radius: 12px; }
 div[data-testid="stDataFrame"] { border: 1px solid rgba(22,78,125,0.18); border-radius: 12px; overflow: hidden; }
 div[data-testid="stNumberInput"], div[data-testid="stSelectbox"], div[data-testid="stSlider"] { padding-bottom: 0.2rem; }
 iframe { border-radius: 14px; border: 1px solid rgba(22,78,125,0.2); }
 hr { margin: 1.2rem 0; }
-
-/* ---------- footer ---------- */
 .footer {
     text-align: center;
     font-size: 0.85rem;
@@ -679,4 +666,9 @@ with tab5:
                         st.success(f"Model retrained successfully! Version {datetime.now().strftime('%Y%m%d_%H%M')}")
                         st.write(f"Accuracy before (R² on existing data): {old_r2:.3f}")
                         st.write(f"Accuracy after (R² on uploaded data): {new_r2:.3f}")
-                        st.write("Updated model is kept
+                        st.write("Updated model is kept in this session; export or redeploy if you want it permanent.")
+
+st.markdown("---")
+st.markdown(
+    '<div class="footer">⚠️ Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.<br>'
+    'CME434 ·
