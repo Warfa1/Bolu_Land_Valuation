@@ -667,8 +667,9 @@ with tab5:
                         st.write(f"Accuracy before (R² on existing data): {old_r2:.3f}")
                         st.write(f"Accuracy after (R² on uploaded data): {new_r2:.3f}")
                         st.write("Updated model is kept in this session; export or redeploy if you want it permanent.")
-
 st.markdown("---")
 st.markdown(
     '<div class="footer">⚠️ Disclaimer: The results are guidance only and not an official appraisal by a licensed valuation expert.<br>'
-    'CME434 ·
+    'CME434 · Karabük University · Bolu Land Parcel Valuation System</div>',
+    unsafe_allow_html=True,
+)
