@@ -132,7 +132,7 @@ st.markdown(
 )
 
 # ============================================================
-# LOGIC (unchanged)
+# LOGIC (unchanged) + heatmap data load
 # ============================================================
 @st.cache_data
 def load_data():
@@ -142,8 +142,14 @@ def load_data():
 def load_model_bundle():
     return joblib.load('best_model_v3.pkl')
 
+@st.cache_data
+def load_grid():
+    p = "grid_predictions.csv"
+    return pd.read_csv(p) if os.path.exists(p) else None
+
 df = load_data()
 bundle = load_model_bundle()
+grid_df = load_grid()
 
 if isinstance(bundle, dict):
     model = bundle['model']
@@ -350,7 +356,27 @@ with tab1:
 
     best_value = filtered_df.sort_values('unit_tl_m2').head(10)
 
+    show_heat = st.checkbox("Show predicted heatmap surface", value=True, key="heat_surface")
+
     m = folium.Map(location=[40.73, 31.60], zoom_start=9)
+
+    if show_heat and grid_df is not None:
+        from folium.plugins import HeatMap
+        vals = grid_df['pred_tl_m2'].values.astype(float)
+        lo, hi = np.quantile(vals, 0.05), np.quantile(vals, 0.95)
+        heat_data = []
+        for r in grid_df.itertuples():
+            w = (float(r.pred_tl_m2) - lo) / (hi - lo + 1e-9)
+            w = float(np.clip(w, 0, 1))
+            heat_data.append([float(r.lat), float(r.lon), w])
+        HeatMap(
+            heat_data,
+            radius=18,
+            blur=15,
+            min_opacity=0.3,
+            gradient={0.2: '#ffffb2', 0.4: '#fecc5c', 0.6: '#fd8d3c', 0.8: '#f03b20', 1.0: '#bd0026'}
+        ).add_to(m)
+
     color_map = {'Low': 'green', 'Medium': 'orange', 'High': 'red'}
     for idx, row in filtered_df.iterrows():
         zcol = "Unknown"
